@@ -1,0 +1,633 @@
+---
+title: "ST2195 Coursework Project - Part 2"
+author: "Lio Yong Han 220459107"
+---
+
+```{r}
+# Load required libraries
+library(data.table)
+library(dplyr)
+library(magrittr)
+library(ggplot2)
+library(tidyr)
+library(lubridate)
+```
+
+```{r}
+# Initialize an empty data frame for flights data
+flights_df <- data.frame()
+
+# Loop over years from 1998 to 2007
+for (i in 1998:2007) {
+    # Read CSV files in chunks and concatenate
+    chunks <- fread(paste0(i, ".csv"), encoding = "Latin-1", header = TRUE, stringsAsFactors = FALSE, quote="", fill=TRUE)
+    flights_df <- rbindlist(list(flights_df, chunks))
+    print(paste0(i, ".csv ✓"))
+    rm(chunks)
+}
+
+# Read other data
+airports_df <- fread('airports.csv', header = TRUE, fill = TRUE)
+carriers_df <- fread("carriers.csv", header = TRUE, fill = TRUE)
+planes_df <- fread("plane-data.csv", header = TRUE, fill = TRUE)
+```
+
+## Data Cleaning
+
+```{r}
+# Convert data types 
+flights_df <- flights_df %>%
+  mutate(
+    Year = as.integer(Year),
+    Month = as.integer(Month),
+    DayofMonth = as.integer(DayofMonth),
+    DayOfWeek = as.integer(DayOfWeek),
+    DepTime = as.integer(DepTime),
+    CRSDepTime = as.integer(CRSDepTime),
+    ArrTime = as.integer(ArrTime),
+    CRSArrTime = as.integer(CRSArrTime),
+    UniqueCarrier = as.character(UniqueCarrier),
+    FlightNum = as.character(FlightNum),
+    TailNum = as.character(TailNum),
+    ActualElapsedTime = as.integer(ActualElapsedTime),
+    CRSElapsedTime = as.integer(CRSElapsedTime),
+    AirTime = as.integer(AirTime),
+    ArrDelay = as.integer(ArrDelay),
+    DepDelay = as.integer(DepDelay),
+    Origin = as.character(Origin),
+    Dest = as.character(Dest),
+    Distance = as.integer(Distance),
+    TaxiIn = as.integer(TaxiIn),
+    TaxiOut = as.integer(TaxiOut),
+    Cancelled = as.integer(Cancelled),
+    CancellationCode = as.character(CancellationCode),
+    Diverted = as.integer(Diverted),
+    CarrierDelay = as.integer(CarrierDelay),
+    WeatherDelay = as.integer(WeatherDelay),
+    NASDelay = as.integer(NASDelay),
+    SecurityDelay = as.integer(SecurityDelay),
+    LateAircraftDelay = as.integer(LateAircraftDelay)
+  )
+```
+
+```{r}
+# Remove duplicates
+flights_df <- distinct(flights_df)
+```
+
+```{r}
+# Check for missing values
+missing_values <- colSums(is.na(flights_df))
+print("Missing values in the entire dataset:")
+if (sum(missing_values) == 0) {
+  print("No Missing Values")
+} else {
+  print(missing_values[missing_values > 0])
+}
+print("==========================")
+
+# Check for missing values if flight cancelled and if flight is diverted
+print("Missing values when flight is cancelled:")
+cancelled_missing_values <- colSums(is.na(flights_df[flights_df$Cancelled == 1, ]))
+if (sum(cancelled_missing_values) == 0) {
+  print("No Missing Values")
+} else {
+  print(cancelled_missing_values[cancelled_missing_values > 0])
+}
+print("==========================")
+
+print("Missing values when flight is diverted:")
+diverted_missing_values <- colSums(is.na(flights_df[flights_df$Diverted == 1, ]))
+if (sum(diverted_missing_values) == 0) {
+  print("No Missing Values")
+} else {
+  print(diverted_missing_values[diverted_missing_values > 0])
+}
+print("==========================")
+
+print("Missing values when flight is not cancelled and not diverted:")
+not_cancelled_not_diverted_missing_values <- colSums(is.na(flights_df[flights_df$Cancelled == 0 & flights_df$Diverted == 0, ]))
+if (sum(not_cancelled_not_diverted_missing_values) == 0) {
+  print("No Missing Values")
+} else {
+  print(not_cancelled_not_diverted_missing_values[not_cancelled_not_diverted_missing_values > 0])
+}
+```
+
+```{r}
+# Fill invalid values for Columns CarrierDelay, WeatherDelay, NASDelay, SecurityDelay, LateAircraftDelay
+flights_df <- flights_df %>%
+  mutate(
+    CarrierDelay = ifelse(is.na(CarrierDelay), 0, CarrierDelay),
+    WeatherDelay = ifelse(is.na(WeatherDelay), 0, WeatherDelay),
+    NASDelay = ifelse(is.na(NASDelay), 0, NASDelay),
+    SecurityDelay = ifelse(is.na(SecurityDelay), 0, SecurityDelay),
+    LateAircraftDelay = ifelse(is.na(LateAircraftDelay), 0, LateAircraftDelay)
+  )
+
+# Define cancelled or diverted condition
+cancelled_or_diverted <- flights_df$Cancelled == 1 | flights_df$Diverted == 1
+
+# Replace NA and values with 0 where cancelled_or_diverted is TRUE
+flights_df <- flights_df %>%
+  mutate(
+    DepTime = ifelse(is.na(DepTime) | cancelled_or_diverted, 0, DepTime),
+    ArrTime = ifelse(is.na(ArrTime) | cancelled_or_diverted, 0, ArrTime),
+    ActualElapsedTime = ifelse(is.na(ActualElapsedTime) | cancelled_or_diverted, 0, ActualElapsedTime),
+    CRSElapsedTime = ifelse(is.na(CRSElapsedTime) | cancelled_or_diverted, 0, CRSElapsedTime),
+    AirTime = ifelse(is.na(AirTime) | cancelled_or_diverted, 0, AirTime),
+    ArrDelay = ifelse(is.na(ArrDelay) | cancelled_or_diverted, 0, ArrDelay),
+    DepDelay = ifelse(is.na(DepDelay) | cancelled_or_diverted, 0, DepDelay)
+  )
+```
+
+```{r}
+# Check for missing values
+missing_values <- colSums(is.na(flights_df))
+print("Missing values in the entire dataset:")
+if (sum(missing_values) == 0) {
+  print("No Missing Values")
+} else {
+  for (col_name in names(missing_values[missing_values > 0])) {
+    print(paste(col_name, missing_values[col_name]))
+  }
+}
+```
+
+```{r}
+# Create df for delayed flights excluding cancelled and diverted flights
+flights_df_delay <- subset(flights_df, Cancelled == 0 & Diverted == 0)
+
+# Exclude negative ArrDelay
+flights_df_delay <- subset(flights_df_delay, ArrDelay > 0)
+```
+
+## Exploratory Data Analysis - EDA
+
+```{r}
+# Data Information
+print(str(flights_df))
+print("==========================")
+print(str(airports_df))
+print("==========================")
+print(str(carriers_df))
+print("==========================")
+print(str(planes_df))
+
+```
+
+```{r}
+# Describe Data
+print(summary(flights_df))
+print("=")
+
+```
+
+```{r}
+# Calculate average departure delay and arrival delay for each year
+avg_dep_delay_year <- flights_df_delay %>%
+  group_by(Year) %>%
+  summarize(Avg_Dep_Delay = mean(DepDelay, na.rm = TRUE))
+
+avg_arr_delay_year <- flights_df_delay %>%
+  group_by(Year) %>%
+  summarize(Avg_Arr_Delay = mean(ArrDelay, na.rm = TRUE))
+
+
+# Merge both data frames
+avg_delay_year <- merge(avg_dep_delay_year, avg_arr_delay_year, by = "Year")
+
+# Convert Year to factor
+avg_delay_year$Year <- as.factor(avg_delay_year$Year)
+
+# Plot
+ggplot(data = avg_delay_year, aes(x = Year)) +
+  geom_line(aes(y = Avg_Dep_Delay, group = 1, color = "Average Departure Delay")) +
+  geom_point(aes(y = Avg_Dep_Delay, color = "Average Departure Delay")) +
+  geom_line(aes(y = Avg_Arr_Delay, group = 1, color = "Average Arrival Delay")) +
+  geom_point(aes(y = Avg_Arr_Delay, color = "Average Arrival Delay")) +
+  labs(title = "Average Delay for Each Year",
+       x = "Year",
+       y = "Average Delay (minutes)",
+       color = "Delay Type") +
+  theme_minimal()
+
+```
+
+```{r}
+# Calculate total delay by reason
+delay_counts <- flights_df %>%
+  select(CarrierDelay, WeatherDelay, NASDelay, SecurityDelay, LateAircraftDelay) %>%
+  mutate_all(as.numeric) %>%
+  colSums()
+
+# Plot total delay by reason
+ggplot(data = data.frame(DelayReason = names(delay_counts), TotalDelay = delay_counts), aes(x = DelayReason, y = TotalDelay)) +
+  geom_bar(stat = "identity", fill = "skyblue") +
+  labs(title = "Distribution of Delay Reasons",
+       x = "Delay Reason",
+       y = "Total Delay (minutes)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        axis.title.x = element_text(size = 12),
+        axis.title.y = element_text(size = 12))
+```
+
+```{r}
+# Group by year and count the number of flights and delayed flights
+yearly_flight_count <- flights_df %>%
+  group_by(Year) %>%
+  summarize(Flight_Count = n())
+
+yearly_delay_count <- flights_df_delay %>%
+  group_by(Year) %>%
+  summarize(Delayed_Flight_Count = n())
+
+# Merge both data frames
+yearly_count <- merge(yearly_flight_count, yearly_delay_count, by = "Year", all = TRUE)
+
+# Convert Year to factor
+yearly_count$Year <- as.factor(yearly_count$Year)
+
+# Plot
+ggplot(data = yearly_count, aes(x = Year)) +
+  geom_line(aes(y = Flight_Count, color = "Total Flights", group = 1)) +
+  geom_point(aes(y = Flight_Count, color = "Total Flights")) +
+  geom_line(aes(y = Delayed_Flight_Count, color = "Delayed Flights", group = 1)) +
+  geom_point(aes(y = Delayed_Flight_Count, color = "Delayed Flights")) +
+  labs(title = "Yearly Flight Count and Delayed Flight Count",
+       x = "Year",
+       y = "Number of Flights",
+       color = "Flight Type") +
+  theme_minimal()
+
+```
+
+```{r}
+# Filter cancelled flights and group data by year
+cancelled_flights_over_time <- flights_df %>%
+  filter(Cancelled == 1) %>%
+  group_by(Year) %>%
+  summarize(Cancelled_Flights = n())
+
+# Convert Year to factor
+cancelled_flights_over_time$Year <- as.factor(cancelled_flights_over_time$Year)
+
+# Plot
+ggplot(data = cancelled_flights_over_time, aes(x = Year, y = Cancelled_Flights)) +
+  geom_line(color = "blue", group = 1) +
+  geom_point(color = "blue") +
+  labs(title = "Cancelled Flights Over Time",
+       x = "Year",
+       y = "Number of Cancelled Flights") +
+  theme_minimal()
+
+```
+
+```{r}
+# Group data by cancellation code and count the number of cancellations when flight is cancelled
+cancel_reason_counts <- flights_df %>%
+  filter(Cancelled == 1 & !is.na(CancellationCode)) %>%
+  mutate(CancellationReason = case_when(
+    CancellationCode == "A" ~ "Carrier",
+    CancellationCode == "B" ~ "Weather",
+    CancellationCode == "C" ~ "NAS",
+    CancellationCode == "D" ~ "Security"
+  )) %>%
+  group_by(CancellationReason) %>%
+  summarize(Count = n())
+
+# Calculate total number of cancellations
+total_cancellations <- sum(cancel_reason_counts$Count)
+
+# Calculate percentage of cancellations for each reason
+cancel_reason_counts <- cancel_reason_counts %>%
+  mutate(Percentage = Count / total_cancellations * 100)
+
+# Define cancellation reason labels
+cancel_reason_labels <- c('Carrier', 'Weather', 'NAS', 'Security')
+
+# Plot
+ggplot(data = cancel_reason_counts, aes(x = "", y = Percentage, fill = CancellationReason)) +
+  geom_bar(stat = "identity", width = 1) +
+  coord_polar("y", start = 0) +
+  scale_fill_manual(values = c("blue", "red", "green", "orange")) +
+  labs(title = "Distribution of Cancellation Reason",
+       fill = "Cancellation Reason",
+       x = NULL,
+       y = "Percentage of Cancellations") +
+  theme_minimal() +
+  theme(legend.position = "right") +
+  geom_text(aes(label = paste0(CancellationReason, ": ", round(Percentage, 1), "%")), position = position_stack(vjust = 0.5))
+```
+
+## Part 2 (a) What are the best times and days of the week to minimise delays each year
+
+```{r}
+# Define function to categorize hours into time phases
+day_phases <- function(i) {
+  if (i > 2200 || i <= 500) {
+    return('Night')
+  } else if (i > 500 && i <= 1200) {
+    return('Morning')
+  } else if (i > 1200 && i <= 1800) {
+    return('Afternoon')
+  } else if (i > 1800 && i <= 2200) {
+    return('Evening')
+  } else {
+    return('Other')
+  }
+}
+
+# Create a new column for time phases
+flights_df_delay$TimePhase <- sapply(flights_df_delay$CRSDepTime, day_phases)
+
+# Mean departure delay by year and time phase
+mean_dep_delay_by_time_phase <- flights_df_delay %>%
+  group_by(Year, TimePhase) %>%
+  summarize(Mean_Dep_Delay = mean(ArrDelay, na.rm = TRUE)) %>%
+  ungroup() %>%
+  spread(TimePhase, Mean_Dep_Delay)
+
+# Convert Year to factor
+mean_dep_delay_by_time_phase$Year <- as.factor(mean_dep_delay_by_time_phase$Year)
+
+# Plot
+ggplot(mean_dep_delay_by_time_phase, aes(x = Year)) +
+  geom_line(aes(y = Night, color = "Night", group = 1)) +
+  geom_line(aes(y = Morning, color = "Morning", group = 1)) +
+  geom_line(aes(y = Afternoon, color = "Afternoon", group = 1)) +
+  geom_line(aes(y = Evening, color = "Evening", group = 1)) +
+  labs(title = "Mean Delay by Time Phase for Each Year",
+       x = "Year",
+       y = "Mean Delay (minutes)",
+       color = "Time Phase") +
+  theme_minimal()
+
+```
+## The best time to minimize flight delays is during the Morning phase from 0500HRS to 1200HRS, as this period experiences the lowest mean delay compared to other time phases.
+
+```{r}
+# Define day of week mapping
+day_of_week_mapping <- c("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+# Apply mapping
+flights_df_delay$DayOfWeekName <- factor(flights_df_delay$DayOfWeek, labels = day_of_week_mapping)
+
+# Mean delay by year and day of the week
+mean_delay_by_day_of_week <- flights_df_delay %>%
+  group_by(Year, DayOfWeekName) %>%
+  summarize(Mean_Arr_Delay = mean(ArrDelay, na.rm = TRUE), .groups = 'drop')
+
+# Convert Year to factor
+mean_delay_by_day_of_week$Year <- as.factor(mean_delay_by_day_of_week$Year)
+
+# Plot heatmap
+ggplot(mean_delay_by_day_of_week, aes(x = DayOfWeekName, y = Year, fill = Mean_Arr_Delay)) +
+  geom_tile() +
+  labs(title = "Mean Delay by Day of the Week for Each Year",
+       x = "Day of the Week",
+       y = "Year",
+       fill = "Mean Delay (minutes)") +
+  theme_minimal() +
+  scale_fill_gradient(name = "Mean Delay (minutes)", low = "lightblue", high = "darkblue")
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+## The day of the week to minimize flight delays is Saturday, as this period experiences the lowest mean delay compared to other days of the week.
+
+
+## Part 2 (b) Evaluate whether older planes suffer more delays on a year-to-year basis.
+
+```{r}
+# Extract related columns
+tailnum_df <- select(flights_df_delay, TailNum, ArrDelay, Year)
+
+# Join data frames
+planes_delay <- left_join(tailnum_df, select(planes_df, tailnum, year), by = c("TailNum" = "tailnum"))
+
+# Calculate plane age
+current_year <- 2007
+planes_delay$PlaneAge <- current_year - as.integer(planes_delay$year)
+
+# Define function to group Old and New
+planeage <- function(age) {
+  age <- as.integer(age)
+  if (age >= 25) {
+    return('Old')
+  } else if (age < 25) {
+    return('New')
+  } else {
+    return('Other')
+  }
+}
+
+# Drop NaN values and invalid data
+planes_delay <- na.omit(planes_delay)
+
+# Apply conditions to PlaneAge
+planes_delay$PlaneAge <- sapply(planes_delay$PlaneAge, planeage)
+
+# Remove 'Other'
+planes_delay <- filter(planes_delay, PlaneAge != "Other")
+
+# Mean delay by Year and PlaneAge
+mean_delay_by_plane_age <- planes_delay %>%
+  group_by(Year, PlaneAge) %>%
+  summarize(Mean_Arr_Delay = mean(ArrDelay, na.rm = TRUE)) %>%
+  ungroup()
+
+# Convert Year to factor
+mean_delay_by_plane_age$Year <- as.factor(mean_delay_by_plane_age$Year)
+
+# Plot bar chart
+ggplot(mean_delay_by_plane_age, aes(group=PlaneAge, fill = PlaneAge, y=Mean_Arr_Delay, x=Year)) + 
+    geom_bar(position="dodge", stat="identity") + 
+    labs(title = "Mean Delay by Year of Flight and Plane Age",
+         x = "Year",
+         y = "Mean Delay (minutes)",
+         fill = "Plane Age")
+```
+## Older planes aged above 25 years suffer more delays in the years 1998, 1999, 2001 and 2002 than the newer planes aged below 25 years. However, for the rest of the years from 2003 to 2007, as well as 2000, the older planes seem to have a lower mean delay than newer planes.
+
+```{r}
+# Define function to group PlaneYear
+planeyear <- function(i) {
+  i <- as.integer(i)
+  if (1956 <= i && i < 1967) {
+    return('1956-1967')
+  } else if (1966 <= i && i < 1977) {
+    return('1966-1977')
+  } else if (1976 <= i && i < 1987) {
+    return('1976-1987')
+  } else if (1986 <= i && i < 1997) {
+    return('1986-1997')
+  } else if (1996 <= i && i < 2007) {
+    return('1996-2007')
+  } else {
+    return('Other')
+  }
+}
+
+# Apply conditions to PlaneYear
+planes_delay$PlaneYear <- sapply(planes_delay$year, planeyear)
+
+# Remove 'Other'
+planes_delay <- filter(planes_delay, PlaneYear != "Other")
+
+# Mean delay by Year and PlaneYear
+mean_delay_by_plane_year <- planes_delay %>%
+  group_by(PlaneYear, Year) %>%
+  summarize(Mean_Arr_Delay = mean(ArrDelay, na.rm = TRUE)) %>%
+  ungroup()
+
+# Convert Year to factor
+mean_delay_by_plane_year$Year <- as.factor(mean_delay_by_plane_year$Year)
+
+# Plot a line chart
+ggplot(mean_delay_by_plane_year, aes(y = Mean_Arr_Delay, x = PlaneYear, color = Year, group = Year)) + 
+    geom_line() + 
+    labs(title = "Mean Delay by Year of Flight and Plane Age",
+         x = "Plane Age",
+         y = "Mean Delay (minutes)",
+         color = "Year")
+```
+## Planes manufactured between 1956 and 1967 generally exhibit higher mean delays across most years, with the exception in 1998. However, this doesn't necessarily imply that older planes experience more delays. Interestingly, planes produced from 1966 to 1977 demonstrate lower mean delays compared to other manufacturing periods.
+
+
+## Part 2 (c) For each year, fit a logistic regression model for the probability of diverted US flights using as many features as possible from attributes of the departure date, the scheduled departure and arrival times, the coordinates and distance between departure and planned arrival airports, and the carrier. Visualize the coefficients across years.
+
+```{r}
+# Merge dataframes
+flights_merged <- flights_df %>%
+  left_join(airports_df, by = c("Origin" = "iata")) %>%
+  left_join(airports_df, by = c("Dest" = "iata"), suffix = c("_origin", "_dest")) %>%
+  left_join(carriers_df, by = c("UniqueCarrier" = "Code"))
+
+# Create date column
+flights_merged$Date <- as.POSIXct(paste0(flights_merged$Year, sprintf("%02d", flights_merged$Month), sprintf("%02d", flights_merged$DayofMonth)), format = "%Y%m%d", tz = "UTC")
+
+# Print information for flights_merged
+print(str(flights_merged))
+
+```
+
+```{r}
+
+# Check for missing values
+missing_values <- flights_merged %>%
+  summarise_all(~ sum(is.na(.))) 
+
+print(missing_values)
+
+```
+
+```{r}
+# Select relevant features
+selected_features <- c('Date', 'Year', 'CRSDepTime', 'CRSArrTime', 'lat_origin', 'long_origin', 'lat_dest', 'long_dest', 'Distance', 'UniqueCarrier')
+
+# Extract X and y from flights_merged
+X <- flights_merged %>%
+  select(all_of(selected_features))
+
+y <- flights_merged$Diverted
+
+# Print information for X
+print(str(X))
+print("==========================")
+
+# Print information for y
+print(str(y))
+
+```
+
+```{r}
+# One-hot encode the Code column using model.matrix()
+carrier_encoded_df <- model.matrix(~ UniqueCarrier - 1, data = X)
+
+# Apply PCA to the one-hot encoded Code columns
+carrier_pca <- prcomp(carrier_encoded_df, center = TRUE, scale. = TRUE)$x[, 1]
+
+# Include CarrierCode_PCA into X
+X$CarrierCode_PCA <- carrier_pca
+
+# Drop the Code column
+X <- select(X, -UniqueCarrier)
+```
+
+```{r}
+# Define numerical features for standard scaling
+numerical_features <- c('CRSDepTime', 'CRSArrTime', 'lat_origin', 'long_origin', 'lat_dest', 'long_dest', 'Distance')
+
+# Apply standard scaling to numerical features
+X_scaled <- X %>%
+  mutate_at(vars(all_of(numerical_features)), scale)
+
+```
+
+```{r}
+# Define unique years
+years <- unique(X_scaled$Year)
+
+# Initialize a list to store coefficients
+coefficients <- list()
+
+# Fit logistic regression models for each year and store coefficients
+for (year in years) {
+  # Subset data for the current year
+  X_year <- filter(X_scaled, Year == year)
+  y_year <- y[X_scaled$Year == year]
+  
+  # Drop the 'Year' column
+  X_year <- select(X_year, -Year)
+  
+  # Split data
+  set.seed(42)  # Set seed for reproducibility
+  train_index <- sample(1:nrow(X_year), 0.8 * nrow(X_year))
+  x_train <- X_year[train_index, ]
+  x_test <- X_year[-train_index, ]
+  y_train <- y_year[train_index]
+  y_test <- y_year[-train_index]
+  
+  # Fit logistic regression model
+  model <- glm(y_train ~ ., data = x_train, family = binomial)
+  
+  # Store coefficients
+  coefficients[[as.character(year)]] <- coef(model)
+}
+
+# Extract features
+features <- colnames(X_year)
+
+```
+
+```{r}
+# Create a data frame to store coefficients
+coefficients_df <- data.frame(features = features)
+
+# Loop through years to extract coefficients
+for (year in years) {
+  # Extract coefficients for the current year
+  year_coefficients <- coefficients[[as.character(year)]][-1]  # Exclude intercept
+  # Add coefficients to the data frame
+  coefficients_df[[as.character(year)]] <- year_coefficients
+}
+
+# Reshape the data frame from wide to long format
+coefficients_df_long <- tidyr::pivot_longer(coefficients_df, cols = -features, names_to = "Year", values_to = "Coefficient")
+
+# Define the order of features
+desired_order <- c('Date', 'CRSDepTime', 'CRSArrTime', 'lat_origin', 'long_origin', 'lat_dest', 'long_dest', 'Distance', 'CarrierCode_PCA')
+
+# Convert features to factor with desired order
+coefficients_df_long$features <- factor(coefficients_df_long$features, levels = desired_order)
+
+# Plot line chart
+ggplot(coefficients_df_long, aes(x = features, y = Coefficient, group = Year, color = Year)) +
+  geom_line() +
+  labs(title = "Coefficients of Logistic Regression Models by Year",
+       x = "Features",
+       y = "Coefficient") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))  # Rotate x-axis labels for better readability
+
+```

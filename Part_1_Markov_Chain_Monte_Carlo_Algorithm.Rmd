@@ -1,0 +1,113 @@
+---
+title: "ST2195 Coursework Project - Part 1"
+author: "Lio Yong Han 220459107"
+---
+
+```{r}
+# Part (1a) Markov Chain Monte Carlo algorithm （Metropolis-Hastings algorithm）
+
+# Probability Density Function
+f <- function(x) 0.5 * exp(-abs(x))
+
+# Metropolis-Hastings algorithm
+metropolis_hastings <- function(Initial_x, N, s) {
+  generated_samples <- numeric(N)
+  generated_samples[1] <- Initial_x
+  for (i in 2:N) {
+    prev_x <- generated_samples[i - 1]
+    random_x <- rnorm(1, mean = prev_x, sd = s)
+    r <- f(random_x) / f(prev_x)
+    u <- runif(1)
+    if (u < r) {
+      generated_samples[i] <- random_x
+    } else {
+      generated_samples[i] <- prev_x
+    }
+  }
+  return(generated_samples)
+}
+
+```
+
+```{r}
+# Random Walk Metropolis algorithm using N = 10000 and s = 1
+Initial_x <- 0
+N <- 10000
+s <- 1
+samples <- metropolis_hastings(Initial_x, N, s)
+# Histogram
+hist(samples, freq = FALSE, breaks = 100, main = "Histogram and Kernel Density Plot")
+# Kernel Density Plot
+lines(density(samples), col = "red")
+# True Distribution of f(x)
+curve(f, add = TRUE, col = "blue")
+# Legend
+legend("topright", legend = c("True Distribution of f(x)", "Kernel Density Estimate"), fill = c("blue","red"))
+```
+
+```{r}
+# Monte Carlo Estimates of the Mean and Standard Deviation
+sample_mean <- mean(samples)
+sample_sd <- sd(samples)
+cat("Sample Mean:", sample_mean, "\nSample Standard Deviation:", sample_sd)
+```
+
+```{r}
+# Part (1b) R hat Convergence Diagnostics
+calc_R_hat <- function(N, s, J) {
+  chains <- list()
+
+  # Generate J number of sequences
+  for (j in 1:J) {
+    initial_x <- rnorm(1, mean = 0, sd = s)
+    chains[[j]] <- metropolis_hastings(initial_x, N, s)
+  }
+
+  # Mj : sample mean of chain
+  Mj <- sapply(chains, mean)
+  # Vj : within-sample variance of chain
+  pvar <- function(x) {
+    var(x) * 9 /10
+  }
+  Vj <- sapply(chains, pvar) 
+
+  # Overall within-sample variance W
+  W <- mean(Vj)
+  # Overall sample mean M
+  M <- mean(Mj)
+  # Between sample variance B
+  B <- mean((Mj - M)^2)
+  # Compute the R_hat value
+  R_hat <- sqrt((B + W) / W)
+
+  return(R_hat)
+}
+```
+
+```{r}
+#  Calculate the R hat for the random walk Metropolis algorithm with N = 2000, s = 0.001 and J = 4
+# Initial Values
+N = 2000
+J = 4
+s = 0.001
+
+# Calculate R_hat
+R_hat_value <- calc_R_hat(N, s, J)
+cat("R_hat:", R_hat_value)
+```
+
+```{r}
+# Keeping N = 2000 J = 4, provide a plot of the values of R hat over a grid of s values in the interval between 0.001 and 1
+
+# Initial Values
+N <- 2000
+J <- 4
+# s values in the interval between 0.001 and 1
+s_values <- seq(0.001, 1, length.out = 1000)
+
+# Calculate R_hat for each s_values
+R_hat_values <- sapply(s_values, function(s) calc_R_hat(N, s, J))
+
+# R_hat plot
+plot(s_values, R_hat_values, type = "l", xlab = "s", ylab = "R_hat")
+```
